@@ -92,7 +92,15 @@ def answer(question: str, document_ids: list[str], session_id: str | None, user_
         raise RuntimeError("GROQ_API_KEY is not configured")
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, *previous, {"role": "user", "content": user_prompt}]
-    result = Groq(api_key=s.groq_api_key).chat.completions.create(model=s.groq_model, messages=messages, temperature=0.2)
+    client = Groq(api_key=s.groq_api_key)
+    model_name = s.groq_model or "openai/gpt-oss-120b"
+    try:
+        result = client.chat.completions.create(model=model_name, messages=messages, temperature=0.2)
+    except Exception as exc:
+        if "model_not_found" in str(exc) and model_name != "openai/gpt-oss-120b":
+            result = client.chat.completions.create(model="openai/gpt-oss-120b", messages=messages, temperature=0.2)
+        else:
+            raise
     content = result.choices[0].message.content
     sources = [{"document_name": h.payload["document_name"], "page_number": h.payload["page_number"], "chunk_id": h.payload["chunk_id"]} for h in hits]
 
