@@ -557,3 +557,66 @@ main.chat-main > form.composer {
   overflow-y: auto;
   line-height: 1.45;
 }
+
+
+/* Mobile Keyboard, Safe-Area & 320px-768px Polish */
+.app,
+aside.sidebar,
+main.chat-main {
+  height: 100vh;
+  height: 100dvh;
+}
+
+@media (max-width: 768px) {
+  aside.sidebar {
+    width: min(280px, 84vw) !important;
+    min-width: min(280px, 84vw) !important;
+  }
+
+  main.chat-main > header h1 {
+    font-size: 18px;
+    line-height: 1.25;
+  }
+
+  main.chat-main > header p {
+    font-size: 12.5px;
+  }
+
+  .message {
+    max-width: 100%;
+    gap: 8px;
+    margin: 14px 0;
+  }
+
+  .message-content {
+    max-width: calc(100% - 38px);
+  }
+
+  .bubble {
+    padding: 11px 13px;
+    font-size: 14px;
+  }
+
+  .web-source-chip {
+    max-width: 100%;
+  }
+
+  main.chat-main > form.composer {
+    margin: 0 10px max(10px, env(safe-area-inset-bottom));
+    padding: 6px;
+  }
+
+  .attach-button,
+  .send-button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .empty {
+    margin: 6vh auto;
+  }
+
+  .empty h2 {
+    font-size: 21px;
+  }
+}
