@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+from email.utils import parseaddr
 import html
 import json
 import logging
@@ -18,9 +19,10 @@ def _send_resend_email(*, to: str, subject: str, html_body: str, text_body: str,
             raise RuntimeError("Email service is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL.")
         return
 
+    recipient = (parseaddr(to)[1] or to).strip()
     payload = json.dumps({
         "from": from_email,
-        "to": [to],
+        "to": [recipient],
         "subject": subject,
         "html": html_body,
         "text": text_body,
@@ -48,8 +50,16 @@ def _send_resend_email(*, to: str, subject: str, html_body: str, text_body: str,
         except Exception:
             pass
         log.error("Resend API error status=%s subject=%r: %s", exc.code, subject, detail or exc.reason)
-        if exc.code in (401, 403):
+        if exc.code == 401:
             raise RuntimeError("Email service authentication failed. Check RESEND_API_KEY.") from exc
+        if exc.code == 403:
+            low = detail.lower()
+            if "testing emails" in low or "own email" in low or "verify a domain" in low:
+                raise RuntimeError(
+                    "Resend testing mode only allows sending to your Resend account email. "
+                    "Verify a custom domain in Resend to send to other recipients."
+                ) from exc
+            raise RuntimeError(f"Email delivery forbidden (Resend HTTP 403): {detail}" if detail else "Email delivery forbidden (Resend HTTP 403).") from exc
         raise RuntimeError(f"Email delivery failed (Resend HTTP {exc.code}): {detail}" if detail else f"Email delivery failed (Resend HTTP {exc.code}).") from exc
     except TimeoutError as exc:
         log.error("Resend HTTP request timed out subject=%r", subject)

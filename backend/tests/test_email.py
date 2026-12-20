@@ -69,3 +69,17 @@ def test_send_otp_email_timeout():
          patch("app.services.email.urllib.request.urlopen", side_effect=TimeoutError("timed out")):
         with pytest.raises(RuntimeError, match="Email service timed out"):
             send_otp_email("student@example.com", "482910", "register")
+
+
+
+def test_send_otp_email_resend_testing_restriction_403():
+    err_body = io.BytesIO(
+        json.dumps({
+            "message": "You can only send testing emails to your own email address (owner@example.com). To send emails to other recipients, please verify a domain at resend.com/domains."
+        }).encode("utf-8")
+    )
+    http_err = urllib.error.HTTPError("https://api.resend.com/emails", 403, "Forbidden", {}, err_body)
+    with patch("app.services.email.get_settings", return_value=_mock_settings()), \
+         patch("app.services.email.urllib.request.urlopen", side_effect=http_err):
+        with pytest.raises(RuntimeError, match="Resend testing mode only allows sending"):
+            send_otp_email("other@example.com", "482910", "register")
