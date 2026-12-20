@@ -1,8 +1,35 @@
 from datetime import datetime, timezone, timedelta
 import html
+import logging
 import smtplib
+import socket
 from email.message import EmailMessage
 from ..core.config import get_settings
+
+log = logging.getLogger(__name__)
+
+
+def _send_smtp_message(message: EmailMessage) -> None:
+    s = get_settings()
+    try:
+        ipv4 = socket.getaddrinfo(s.smtp_host, s.smtp_port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    except Exception:
+        ipv4 = s.smtp_host
+
+    try:
+        if int(s.smtp_port) == 465:
+            server_ctx = smtplib.SMTP_SSL(ipv4, s.smtp_port, timeout=15)
+        else:
+            server_ctx = smtplib.SMTP(ipv4, s.smtp_port, timeout=15)
+        with server_ctx as server:
+            server._host = s.smtp_host
+            if int(s.smtp_port) != 465 and s.smtp_use_tls:
+                server.starttls()
+            server.login(s.smtp_username, s.smtp_password)
+            server.send_message(message)
+    except Exception as exc:
+        log.error("SMTP delivery failed for host=%s port=%s: %s", s.smtp_host, s.smtp_port, exc)
+        raise
 
 
 _TEMPLATE_CONFIG = {
@@ -210,11 +237,7 @@ def send_otp_email(
     message.set_content(plain_text)
     message.add_alternative(html_body, subtype="html")
 
-    with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15) as server:
-        if s.smtp_use_tls:
-            server.starttls()
-        server.login(s.smtp_username, s.smtp_password)
-        server.send_message(message)
+    _send_smtp_message(message)
 
 
 
@@ -224,7 +247,7 @@ def send_welcome_email(recipient: str, name: str | None = None) -> None:
         return
 
     greeting_name = html.escape((name or "").strip() or "there")
-    login_url = html.escape(s.frontend_origin.rstrip("/"))
+    login_url = html.escape((s.frontend_url or s.frontend_origin).rstrip("/"))
     current_year = datetime.now(timezone.utc).year
 
     plain_text = (
@@ -237,7 +260,7 @@ def send_welcome_email(recipient: str, name: str | None = None) -> None:
         f"- PDF uploads and multi-document analysis\n"
         f"- Smart document summaries\n"
         f"- Document-based answers with page-level citations\n\n"
-        f"Log in to CognitChat: {s.frontend_origin.rstrip('/')}\n\n"
+        f"Log in to CognitChat: {(s.frontend_url or s.frontend_origin).rstrip('/')}\n\n"
         f"Need help? Contact us at support@cognitbotz.com\n"
         f"© {current_year} CognitChat · Powered by Cognitbotz. All rights reserved."
     )
@@ -331,11 +354,7 @@ def send_welcome_email(recipient: str, name: str | None = None) -> None:
     message.set_content(plain_text)
     message.add_alternative(html_body, subtype="html")
 
-    with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15) as server:
-        if s.smtp_use_tls:
-            server.starttls()
-        server.login(s.smtp_username, s.smtp_password)
-        server.send_message(message)
+    _send_smtp_message(message)
 
 
 
@@ -454,8 +473,4 @@ def send_login_notification_email(
     message.set_content(plain_text)
     message.add_alternative(html_body, subtype="html")
 
-    with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15) as server:
-        if s.smtp_use_tls:
-            server.starttls()
-        server.login(s.smtp_username, s.smtp_password)
-        server.send_message(message)
+    _send_smtp_message(message)
