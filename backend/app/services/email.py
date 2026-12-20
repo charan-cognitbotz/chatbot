@@ -10,29 +10,31 @@ from ..core.config import get_settings
 log = logging.getLogger(__name__)
 
 
-def _send_resend_email(*, to: str, subject: str, html_body: str, text_body: str, required: bool = True) -> None:
+def _send_brevo_email(*, to: str, subject: str, html_body: str, text_body: str, required: bool = True) -> None:
     s = get_settings()
-    api_key = (s.resend_api_key or "").strip()
-    from_email = (s.resend_from_email or "").strip()
+    api_key = (s.brevo_api_key or "").strip()
+    from_email = (parseaddr(s.brevo_from_email)[1] or s.brevo_from_email or "").strip()
+    from_name = (s.brevo_from_name or "CognitChat").strip()
     if not api_key or not from_email:
         if required:
-            raise RuntimeError("Email service is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL.")
+            raise RuntimeError("Email service is not configured. Set BREVO_API_KEY and BREVO_FROM_EMAIL.")
         return
 
     recipient = (parseaddr(to)[1] or to).strip()
     payload = json.dumps({
-        "from": from_email,
-        "to": [recipient],
+        "sender": {"name": from_name, "email": from_email},
+        "to": [{"email": recipient}],
         "subject": subject,
-        "html": html_body,
-        "text": text_body,
+        "htmlContent": html_body,
+        "textContent": text_body,
     }).encode("utf-8")
     req = urllib.request.Request(
-        "https://api.resend.com/emails",
+        "https://api.brevo.com/v3/smtp/email",
         data=payload,
         method="POST",
         headers={
-            "Authorization": f"Bearer {api_key}",
+            "api-key": api_key,
+            "Accept": "application/json",
             "Content-Type": "application/json",
             "User-Agent": "CognitChat/1.0",
         },
@@ -40,8 +42,8 @@ def _send_resend_email(*, to: str, subject: str, html_body: str, text_body: str,
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             if resp.status >= 400:
-                raise RuntimeError(f"Resend email delivery failed (HTTP {resp.status}).")
-        log.info("Email sent via Resend subject=%r", subject)
+                raise RuntimeError(f"Brevo email delivery failed (HTTP {resp.status}).")
+        log.info("Email sent via Brevo subject=%r", subject)
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
@@ -49,23 +51,25 @@ def _send_resend_email(*, to: str, subject: str, html_body: str, text_body: str,
             detail = err.get("message", "")
         except Exception:
             pass
-        log.error("Resend API error status=%s subject=%r: %s", exc.code, subject, detail or exc.reason)
+        log.error("Brevo API error status=%s subject=%r: %s", exc.code, subject, detail or exc.reason)
         if exc.code == 401:
-            raise RuntimeError("Email service authentication failed. Check RESEND_API_KEY.") from exc
+            raise RuntimeError("Email service authentication failed. Check BREVO_API_KEY.") from exc
         if exc.code == 403:
-            low = detail.lower()
-            if "testing emails" in low or "own email" in low or "verify a domain" in low:
-                raise RuntimeError(
-                    "Resend testing mode only allows sending to your Resend account email. "
-                    "Verify a custom domain in Resend to send to other recipients."
-                ) from exc
-            raise RuntimeError(f"Email delivery forbidden (Resend HTTP 403): {detail}" if detail else "Email delivery forbidden (Resend HTTP 403).") from exc
-        raise RuntimeError(f"Email delivery failed (Resend HTTP {exc.code}): {detail}" if detail else f"Email delivery failed (Resend HTTP {exc.code}).") from exc
+            raise RuntimeError(
+                f"Email delivery rejected by Brevo (HTTP 403): {detail}"
+                if detail
+                else "Email delivery rejected by Brevo (HTTP 403). Verify BREVO_FROM_EMAIL in Brevo."
+            ) from exc
+        raise RuntimeError(
+            f"Email delivery failed (Brevo HTTP {exc.code}): {detail}"
+            if detail
+            else f"Email delivery failed (Brevo HTTP {exc.code})."
+        ) from exc
     except TimeoutError as exc:
-        log.error("Resend HTTP request timed out subject=%r", subject)
-        raise RuntimeError("Email service timed out while contacting Resend API.") from exc
+        log.error("Brevo HTTP request timed out subject=%r", subject)
+        raise RuntimeError("Email service timed out while contacting Brevo API.") from exc
     except urllib.error.URLError as exc:
-        log.error("Resend network error subject=%r: %s", subject, exc.reason)
+        log.error("Brevo network error subject=%r: %s", subject, exc.reason)
         raise RuntimeError("Unable to reach email service. Please try again.") from exc
 
 
@@ -264,7 +268,7 @@ def send_otp_email(
         current_year=current_year,
     )
 
-    _send_resend_email(
+    _send_brevo_email(
         to=recipient,
         subject=template["subject"],
         html_body=html_body,
@@ -378,7 +382,7 @@ def send_welcome_email(recipient: str, name: str | None = None) -> None:
 </body>
 </html>"""
 
-    _send_resend_email(
+    _send_brevo_email(
         to=recipient,
         subject="Welcome to CognitChat. Your Account Is Ready!",
         html_body=html_body,
@@ -493,7 +497,7 @@ def send_login_notification_email(
 </body>
 </html>"""
 
-    _send_resend_email(
+    _send_brevo_email(
         to=recipient,
         subject="New Login to Your CognitChat Account",
         html_body=html_body,

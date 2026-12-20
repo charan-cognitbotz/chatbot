@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     resend_api_key: str = ""
     resend_from_email: str = ""
+    brevo_api_key: str = ""
+    brevo_from_email: str = ""
+    brevo_from_name: str = "CognitChat"
     otp_expiry_minutes: int = 10
     otp_resend_cooldown_seconds: int = 60
     otp_max_attempts: int = 5
