@@ -1,4 +1,4 @@
-# DocuMind AI
+
 
 A local multi-PDF RAG chatbot using FastAPI, React/Vite, MongoDB, Qdrant, Sentence Transformers, Tesseract OCR, and Groq.
 
