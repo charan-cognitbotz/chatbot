@@ -1,0 +1,17 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+.venv-fastembed/
+node_modules/
+dist/
+storage/uploads/*
+storage/temporary/*
+!storage/uploads/.gitkeep
+!storage/temporary/.gitkeep
+
+storage/qdrant/
+.pytest_cache/
+*.log
+.env.*
+!.env.example
