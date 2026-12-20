@@ -1,35 +1,62 @@
 from datetime import datetime, timezone, timedelta
 import html
+import json
 import logging
-import smtplib
-import socket
-from email.message import EmailMessage
+import urllib.error
+import urllib.request
 from ..core.config import get_settings
 
 log = logging.getLogger(__name__)
 
 
-def _send_smtp_message(message: EmailMessage) -> None:
+def _send_resend_email(*, to: str, subject: str, html_body: str, text_body: str, required: bool = True) -> None:
     s = get_settings()
-    try:
-        ipv4 = socket.getaddrinfo(s.smtp_host, s.smtp_port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
-    except Exception:
-        ipv4 = s.smtp_host
+    api_key = (s.resend_api_key or "").strip()
+    from_email = (s.resend_from_email or "").strip()
+    if not api_key or not from_email:
+        if required:
+            raise RuntimeError("Email service is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL.")
+        return
 
+    payload = json.dumps({
+        "from": from_email,
+        "to": [to],
+        "subject": subject,
+        "html": html_body,
+        "text": text_body,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "CognitChat/1.0",
+        },
+    )
     try:
-        if int(s.smtp_port) == 465:
-            server_ctx = smtplib.SMTP_SSL(ipv4, s.smtp_port, timeout=15)
-        else:
-            server_ctx = smtplib.SMTP(ipv4, s.smtp_port, timeout=15)
-        with server_ctx as server:
-            server._host = s.smtp_host
-            if int(s.smtp_port) != 465 and s.smtp_use_tls:
-                server.starttls()
-            server.login(s.smtp_username, s.smtp_password)
-            server.send_message(message)
-    except Exception as exc:
-        log.error("SMTP delivery failed for host=%s port=%s: %s", s.smtp_host, s.smtp_port, exc)
-        raise
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status >= 400:
+                raise RuntimeError(f"Resend email delivery failed (HTTP {resp.status}).")
+        log.info("Email sent via Resend subject=%r", subject)
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            err = json.loads(exc.read().decode("utf-8"))
+            detail = err.get("message", "")
+        except Exception:
+            pass
+        log.error("Resend API error status=%s subject=%r: %s", exc.code, subject, detail or exc.reason)
+        if exc.code in (401, 403):
+            raise RuntimeError("Email service authentication failed. Check RESEND_API_KEY.") from exc
+        raise RuntimeError(f"Email delivery failed (Resend HTTP {exc.code}): {detail}" if detail else f"Email delivery failed (Resend HTTP {exc.code}).") from exc
+    except TimeoutError as exc:
+        log.error("Resend HTTP request timed out subject=%r", subject)
+        raise RuntimeError("Email service timed out while contacting Resend API.") from exc
+    except urllib.error.URLError as exc:
+        log.error("Resend network error subject=%r: %s", subject, exc.reason)
+        raise RuntimeError("Unable to reach email service. Please try again.") from exc
 
 
 _TEMPLATE_CONFIG = {
@@ -197,9 +224,6 @@ def send_otp_email(
     is_resend: bool = False,
 ) -> None:
     s = get_settings()
-    if not all((s.smtp_host, s.smtp_username, s.smtp_password, s.smtp_from_email)):
-        raise RuntimeError("Email service is not configured. Set SMTP_* values in .env.")
-
     template_key = "resend" if is_resend else ("register" if purpose == "register" else "forgot")
     template = _TEMPLATE_CONFIG[template_key]
     greeting_name = (name or "").strip() or "there"
@@ -230,21 +254,18 @@ def send_otp_email(
         current_year=current_year,
     )
 
-    message = EmailMessage()
-    message["Subject"] = template["subject"]
-    message["From"] = s.smtp_from_email
-    message["To"] = recipient
-    message.set_content(plain_text)
-    message.add_alternative(html_body, subtype="html")
-
-    _send_smtp_message(message)
+    _send_resend_email(
+        to=recipient,
+        subject=template["subject"],
+        html_body=html_body,
+        text_body=plain_text,
+        required=True,
+    )
 
 
 
 def send_welcome_email(recipient: str, name: str | None = None) -> None:
     s = get_settings()
-    if not all((s.smtp_host, s.smtp_username, s.smtp_password, s.smtp_from_email)):
-        return
 
     greeting_name = html.escape((name or "").strip() or "there")
     login_url = html.escape((s.frontend_url or s.frontend_origin).rstrip("/"))
@@ -347,14 +368,13 @@ def send_welcome_email(recipient: str, name: str | None = None) -> None:
 </body>
 </html>"""
 
-    message = EmailMessage()
-    message["Subject"] = "Welcome to CognitChat. Your Account Is Ready!"
-    message["From"] = s.smtp_from_email
-    message["To"] = recipient
-    message.set_content(plain_text)
-    message.add_alternative(html_body, subtype="html")
-
-    _send_smtp_message(message)
+    _send_resend_email(
+        to=recipient,
+        subject="Welcome to CognitChat. Your Account Is Ready!",
+        html_body=html_body,
+        text_body=plain_text,
+        required=False,
+    )
 
 
 
@@ -364,9 +384,6 @@ def send_login_notification_email(
     username: str | None = None,
     login_time: str | None = None,
 ) -> None:
-    s = get_settings()
-    if not all((s.smtp_host, s.smtp_username, s.smtp_password, s.smtp_from_email)):
-        return
 
     greeting_name = html.escape((name or "").strip() or "there")
     safe_username = html.escape((username or "").strip() or recipient)
@@ -466,11 +483,10 @@ def send_login_notification_email(
 </body>
 </html>"""
 
-    message = EmailMessage()
-    message["Subject"] = "New Login to Your CognitChat Account"
-    message["From"] = s.smtp_from_email
-    message["To"] = recipient
-    message.set_content(plain_text)
-    message.add_alternative(html_body, subtype="html")
-
-    _send_smtp_message(message)
+    _send_resend_email(
+        to=recipient,
+        subject="New Login to Your CognitChat Account",
+        html_body=html_body,
+        text_body=plain_text,
+        required=False,
+    )

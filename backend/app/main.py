@@ -1,4 +1,4 @@
-import base64, uuid, hashlib, secrets, re
+import base64, uuid, hashlib, secrets, re, logging, time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +16,7 @@ from .services.processor import process_document
 from .services.rag import answer
 
 app = FastAPI(title="CognitChat", version="1.0.0")
+log = logging.getLogger(__name__)
 s = get_settings()
 _allowed_origins = list(dict.fromkeys([
     o.strip().rstrip("/")
@@ -52,6 +53,7 @@ def vector_health():
 
 @app.post("/api/auth/register")
 def register(req: RegisterRequest):
+    t0 = time.monotonic()
     email = req.email.strip().lower()
     phone = (req.phone or "").strip()
     username = req.username.strip().lower()
@@ -63,13 +65,21 @@ def register(req: RegisterRequest):
         raise HTTPException(400, "Username must be 3-32 characters (letters, numbers, underscores)")
     if not (re.search(r"[A-Za-z]", req.password) and re.search(r"\d", req.password)):
         raise HTTPException(400, "Password must contain at least one letter and one number")
+
+    t_db = time.monotonic()
     if db.users.find_one({"email": email}):
         raise HTTPException(409, "An account with this email already exists")
     if phone and db.users.find_one({"phone": phone}):
         raise HTTPException(409, "An account with this phone number already exists")
     if db.users.find_one({"username": username}):
         raise HTTPException(409, "This username is already taken")
+    log.info("register stage=mongo_lookup elapsed_ms=%.1f", (time.monotonic() - t_db) * 1000)
 
+    t_hash = time.monotonic()
+    pw_hash = _hash_password(req.password)
+    log.info("register stage=password_hash elapsed_ms=%.1f", (time.monotonic() - t_hash) * 1000)
+
+    t_otp = time.monotonic()
     challenge_id, otp = new_otp_challenge(
         email,
         'register',
@@ -77,13 +87,18 @@ def register(req: RegisterRequest):
         contact_email=email,
         phone=phone or None,
         username=username,
-        password_hash=_hash_password(req.password),
+        password_hash=pw_hash,
     )
+    log.info("register stage=otp_store elapsed_ms=%.1f", (time.monotonic() - t_otp) * 1000)
+
+    t_mail = time.monotonic()
     try:
         send_otp_email(email, otp, 'register', name=req.name.strip())
     except Exception as exc:
+        log.error("register stage=email_send failed elapsed_ms=%.1f err=%s", (time.monotonic() - t_mail) * 1000, exc)
         db.otp_challenges.delete_one({'challenge_id': challenge_id})
         raise HTTPException(503, str(exc))
+    log.info("register stage=email_send elapsed_ms=%.1f total_ms=%.1f", (time.monotonic() - t_mail) * 1000, (time.monotonic() - t0) * 1000)
     return {"otp_required": True, "challenge_id": challenge_id, "message": "Verification code sent to your email"}
 
 def _safe_send_email(fn, *args, **kwargs) -> None:

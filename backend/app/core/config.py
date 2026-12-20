@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from_email: str = ""
     smtp_use_tls: bool = True
+    resend_api_key: str = ""
+    resend_from_email: str = ""
     otp_expiry_minutes: int = 10
     otp_resend_cooldown_seconds: int = 60
     otp_max_attempts: int = 5
