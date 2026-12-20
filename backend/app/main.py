@@ -17,7 +17,12 @@ from .services.rag import answer
 
 app = FastAPI(title="CognitChat", version="1.0.0")
 s = get_settings()
-app.add_middleware(CORSMiddleware, allow_origins=[s.frontend_origin], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+_allowed_origins = list(dict.fromkeys([
+    o.strip().rstrip("/")
+    for o in (s.frontend_url, s.frontend_origin, "https://cognitchat.vercel.app", "http://localhost:5173", "http://127.0.0.1:5173")
+    if o and o.strip()
+]))
+app.add_middleware(CORSMiddleware, allow_origins=_allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 pool = ThreadPoolExecutor(max_workers=2)
 
 @app.on_event("startup")

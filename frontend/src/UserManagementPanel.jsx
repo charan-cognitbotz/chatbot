@@ -3,7 +3,10 @@ import axios from 'axios';
 import {ArrowLeft,Edit3,Plus,Search,Shield,Users,UserCheck,UserX} from 'lucide-react';
 import './user-management.css';
 
-const api=axios.create({baseURL:'/api'});
+const apiBase = import.meta.env.VITE_API_URL
+  ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
+  : (import.meta.env.PROD ? 'https://cognitchat-backend.onrender.com/api' : '/api');
+const api=axios.create({baseURL:apiBase});
 api.interceptors.request.use(config=>{const token=localStorage.getItem('documind_token');if(token)config.headers.Authorization=`Bearer ${token}`;return config});
 const blank={name:'',email:'',password:'',role:'user',is_active:true};
 

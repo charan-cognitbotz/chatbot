@@ -13,7 +13,11 @@ import LandingPage from './LandingPage.jsx';
 import { LoginPage, RegisterPage, ForgotPasswordPage } from './AuthPages.jsx';
 import { CognitChatLogo } from './BrandLogo.jsx';
 
-const api=axios.create({baseURL:'/api'}); const tokenKey='documind_token';
+const apiBase = import.meta.env.VITE_API_URL
+  ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
+  : (import.meta.env.PROD ? 'https://cognitchat-backend.onrender.com/api' : '/api');
+if (import.meta.env.DEV) console.debug('[CognitChat] API baseURL:', apiBase);
+const api=axios.create({baseURL:apiBase}); const tokenKey='documind_token';
 api.interceptors.request.use(c=>{const t=localStorage.getItem(tokenKey);if(t)c.headers.Authorization=`Bearer ${t}`;return c});
 function CodeBlock({inline,className,children,...props}){const[copied,setCopied]=useState(false);const match=/language-(\w+)/.exec(className||'');const code=String(children).replace(/\n$/,'');if(inline||!match)return <code className="inline-code" {...props}>{children}</code>;const copy=async()=>{await navigator.clipboard.writeText(code);setCopied(true);setTimeout(()=>setCopied(false),1500)};return <div className="code-block"><div className="code-toolbar"><span>{match[1]}</span><button onClick={copy} type="button">{copied?<Check size={13}/>:<Copy size={13}/>} {copied?'Copied':'Copy code'}</button></div><SyntaxHighlighter language={match[1]} style={oneDark} customStyle={{margin:0,borderRadius:'0 0 10px 10px',background:'#0d1425'}} wrapLongLines>{code}</SyntaxHighlighter></div>}
 function MarkdownAnswer({content}){return <div className="markdown-answer"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{code:CodeBlock,table:({children})=><div className="table-scroll"><table>{children}</table></div>,h1:({children})=><h2>{children}</h2>,a:({children,...props})=><a {...props} target="_blank" rel="noreferrer">{children}</a>}}>{content}</ReactMarkdown></div>}

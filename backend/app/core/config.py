@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     chunk_size: int = 1200
     chunk_overlap: int = 180
     frontend_origin: str = "http://localhost:5173"
+    frontend_url: str = "https://cognitchat.vercel.app"
     tesseract_cmd: str = ""
     storage_dir: Path = ROOT / "storage"
     smtp_host: str = ""
